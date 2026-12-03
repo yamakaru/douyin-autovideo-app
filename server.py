@@ -25,6 +25,7 @@ DETAIL_COST_CAP = "0.015"
 PLAY_URL_COST_CAP = "0.005"
 MAX_JSON_BYTES = 2 * 1024 * 1024
 MAX_MEDIA_BYTES = 200 * 1024 * 1024
+BLOTATO_BASE = "https://backend.blotato.com/v2"
 
 _lock = threading.RLock()
 _treg_token: str | None = None
@@ -33,7 +34,10 @@ _platform_settings = {
     "kie": {"api_key": None},
     "elevenlabs": {"api_key": None, "voice_id": "6Xq32rHt6oAu98TBDKfr"},
     "telegram": {"bot_token": None, "chat_id": None, "bot_username": None},
+    "blotato": {"api_key": None},
 }
+_blotato_uploads: dict[str, dict] = {}
+_blotato_media: dict[str, float] = {}
 
 
 class ApiError(Exception):
@@ -107,6 +111,7 @@ def _settings_snapshot():
                 "kie": bool(_platform_settings["kie"]["api_key"]),
                 "elevenlabs": bool(_platform_settings["elevenlabs"]["api_key"]),
                 "telegram": bool(_platform_settings["telegram"]["bot_token"] and _platform_settings["telegram"]["chat_id"]),
+                "blotato": bool(_platform_settings["blotato"]["api_key"]),
             },
             "public": {
                 "treg_identity": identity,
@@ -115,6 +120,57 @@ def _settings_snapshot():
                 "telegram_bot_username": _platform_settings["telegram"]["bot_username"],
             },
         }
+
+
+def _blotato_request(path, *, method="GET", payload=None, api_key=None, raw_body=None, content_type="application/json"):
+    with _lock:
+        key = api_key or _platform_settings["blotato"]["api_key"]
+    if not key:
+        raise ApiError(401, "Hãy kết nối Blotato trong Cài đặt trước.")
+    headers = {"blotato-api-key": key, "Accept": "application/json"}
+    body = raw_body
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        body = _json_bytes(payload)
+    elif raw_body is not None:
+        headers["Content-Type"] = content_type
+    req = urllib.request.Request(BLOTATO_BASE + path, data=body, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as response:
+            data = response.read(MAX_JSON_BYTES + 1)
+            if len(data) > MAX_JSON_BYTES:
+                raise ApiError(502, "Phản hồi Blotato quá lớn.")
+            parsed = json.loads(data.decode("utf-8")) if data else {}
+            return response.status, parsed
+    except urllib.error.HTTPError as exc:
+        # Do not forward provider response bodies; they can contain account details.
+        if exc.code in (401, 403):
+            message = "Blotato không chấp nhận API key hoặc quyền hiện tại không đủ."
+        elif exc.code == 429:
+            message = "Blotato đang giới hạn yêu cầu. Thử lại sau ít phút."
+        else:
+            message = f"Blotato trả lỗi HTTP {exc.code}. Kiểm tra loại nội dung và cấu hình kênh."
+        raise ApiError(exc.code if exc.code < 500 else 502, message) from None
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+        raise ApiError(502, "Không kết nối được Blotato hoặc phản hồi không hợp lệ.") from None
+
+
+def _blotato_accounts():
+    _, data = _blotato_request("/users/me/accounts")
+    items = data.get("items", []) if isinstance(data, dict) else []
+    safe = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict) or not item.get("id") or not item.get("platform"):
+            continue
+        row = {k: str(item[k])[:200] for k in ("id", "platform", "fullname", "username") if item.get(k) is not None}
+        if row["platform"] in ("facebook", "linkedin", "youtube", "slack", "discord", "googlebusiness"):
+            try:
+                _, subs = _blotato_request("/users/me/accounts/" + urllib.parse.quote(row["id"], safe="") + "/subaccounts")
+                row["destinations"] = [{k: str(s[k])[:200] for k in ("id", "name") if s.get(k) is not None} for s in (subs.get("items", []) if isinstance(subs, dict) else []) if isinstance(s, dict) and s.get("id")]
+            except ApiError:
+                row["destinations"] = []
+        safe.append(row)
+    return safe
 
 
 def _verify_elevenlabs_key(api_key):
@@ -299,7 +355,7 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/settings" and self.command == "GET":
             return self._send_json(200, _settings_snapshot())
 
-        settings_match = re.fullmatch(r"/api/settings/(treg|kie|elevenlabs|telegram)", route)
+        settings_match = re.fullmatch(r"/api/settings/(treg|kie|elevenlabs|telegram|blotato)", route)
         if settings_match:
             self._same_origin()
             service = settings_match.group(1)
@@ -313,7 +369,12 @@ class Handler(BaseHTTPRequestHandler):
                         _platform_settings["elevenlabs"]["api_key"] = None
                         _platform_settings["elevenlabs"]["voice_id"] = "6Xq32rHt6oAu98TBDKfr"
                     else:
-                        _platform_settings["telegram"] = {"bot_token": None, "chat_id": None, "bot_username": None}
+                        if service == "telegram":
+                            _platform_settings["telegram"] = {"bot_token": None, "chat_id": None, "bot_username": None}
+                        else:
+                            _platform_settings["blotato"]["api_key"] = None
+                            _blotato_uploads.clear()
+                            _blotato_media.clear()
                 return self._send_json(200, _settings_snapshot())
             if self.command != "POST":
                 raise ApiError(405, "Phương thức này không được hỗ trợ.")
@@ -347,6 +408,18 @@ class Handler(BaseHTTPRequestHandler):
                 with _lock:
                     _platform_settings["kie"]["api_key"] = api_key
                 return self._send_json(200, {"saved": True, "message": "Đã lưu key trong RAM; Kie sẽ được xác thực khi tính năng AI được tích hợp.", **_settings_snapshot()})
+
+            if service == "blotato":
+                api_key = str(payload.get("api_key", "")).strip()
+                if len(api_key) < 12:
+                    raise ApiError(400, "Blotato API key có vẻ quá ngắn.")
+                # Verify the key and only store it after the accounts endpoint succeeds.
+                _, data = _blotato_request("/users/me/accounts", api_key=api_key)
+                if not isinstance(data, dict) or not isinstance(data.get("items", []), list):
+                    raise ApiError(502, "Blotato trả danh sách kênh không đúng định dạng.")
+                with _lock:
+                    _platform_settings["blotato"]["api_key"] = api_key
+                return self._send_json(200, {"saved": True, "message": "Đã xác thực Blotato. Khóa chỉ được giữ trong RAM.", "accounts": _blotato_accounts(), **_settings_snapshot()})
 
             if service == "elevenlabs":
                 api_key = str(payload.get("api_key", "")).strip()
@@ -407,6 +480,102 @@ class Handler(BaseHTTPRequestHandler):
             with _lock:
                 _treg_token, _treg_identity = None, None
             return self._send_json(200, {"connected": False})
+
+        if route == "/api/blotato/accounts" and self.command == "GET":
+            return self._send_json(200, {"accounts": _blotato_accounts()})
+
+        if route == "/api/blotato/upload-session" and self.command == "POST":
+            self._same_origin()
+            payload = self._body()
+            filename = re.sub(r"[^A-Za-z0-9._-]", "_", str(payload.get("filename", "video.mp4")))[:120]
+            if not filename.lower().endswith((".mp4", ".mov", ".webm")):
+                raise ApiError(400, "Chọn video MP4, MOV hoặc WEBM.")
+            _, data = _blotato_request("/media/uploads", method="POST", payload={"filename": filename})
+            signed = data.get("presignedUrl") if isinstance(data, dict) else None
+            public = data.get("publicUrl") if isinstance(data, dict) else None
+            if not isinstance(signed, str) or not signed.startswith("https://") or not isinstance(public, str) or not public.startswith("https://"):
+                raise ApiError(502, "Blotato không trả URL tải media hợp lệ.")
+            upload_id = str(uuid.uuid4())
+            with _lock:
+                now = time.time()
+                for old_id in [k for k, v in _blotato_uploads.items() if now - v["created"] > 900]:
+                    _blotato_uploads.pop(old_id, None)
+                _blotato_uploads[upload_id] = {"signed": signed, "public": public, "filename": filename, "created": now}
+            return self._send_json(200, {"upload_id": upload_id})
+
+        upload_match = re.fullmatch(r"/api/blotato/upload/([0-9a-f-]{36})", route)
+        if upload_match and self.command == "PUT":
+            self._same_origin()
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                raise ApiError(400, "Kích thước video không hợp lệ.") from None
+            if length <= 0 or length > MAX_MEDIA_BYTES:
+                raise ApiError(413, "Video phải nhỏ hơn 200 MB.")
+            with _lock:
+                session = _blotato_uploads.pop(upload_match.group(1), None)
+            if not session:
+                raise ApiError(404, "Phiên tải đã hết hạn. Bắt đầu tải lại video.")
+            media = self.rfile.read(length)
+            content_type = self.headers.get("Content-Type", "video/mp4").split(";", 1)[0]
+            req = urllib.request.Request(session["signed"], data=media, headers={"Content-Type": content_type}, method="PUT")
+            try:
+                with urllib.request.urlopen(req, timeout=180) as response:
+                    if response.status not in (200, 201, 204):
+                        raise ApiError(502, "Không tải video lên kho media Blotato được.")
+            except (urllib.error.URLError, TimeoutError, urllib.error.HTTPError):
+                raise ApiError(502, "Tải video lên Blotato thất bại. Kiểm tra dung lượng hoặc thử lại.") from None
+            with _lock:
+                now = time.time()
+                _blotato_media[session["public"]] = now
+                for old_url, created in list(_blotato_media.items()):
+                    if now - created > 24 * 3600:
+                        _blotato_media.pop(old_url, None)
+            return self._send_json(200, {"media_url": session["public"], "filename": session["filename"]})
+
+        if route == "/api/blotato/publish" and self.command == "POST":
+            self._same_origin()
+            payload = self._body()
+            account_id = str(payload.get("account_id", ""))
+            media_url = str(payload.get("media_url", ""))
+            platform = str(payload.get("platform", ""))
+            caption = str(payload.get("caption", "")).strip()[:5000]
+            hashtags = str(payload.get("hashtags", "")).strip()[:1000]
+            if not account_id or not caption or not media_url.startswith("https://"):
+                raise ApiError(400, "Thiếu kênh, caption hoặc video đã tải lên.")
+            with _lock:
+                media_created = _blotato_media.get(media_url)
+            if media_created is None or time.time() - media_created > 24 * 3600:
+                raise ApiError(400, "Video chưa được tải lên qua phiên của app hoặc phiên đã hết hạn. Tải lại video trước khi đăng.")
+            accounts = _blotato_accounts()
+            account = next((a for a in accounts if a["id"] == account_id and a["platform"] == platform), None)
+            if not account:
+                raise ApiError(400, "Kênh không còn trong danh sách Blotato. Hãy tải mới danh sách.")
+            text = caption + ("\n\n" + hashtags if hashtags else "")
+            target = {"targetType": platform}
+            target_fields = payload.get("target", {})
+            if not isinstance(target_fields, dict):
+                target_fields = {}
+            if platform == "facebook":
+                page_id = str(target_fields.get("pageId", ""))
+                if not page_id or page_id not in {d.get("id") for d in account.get("destinations", [])}:
+                    raise ApiError(400, "Chọn Facebook Page đích.")
+                target["pageId"] = page_id
+            if platform == "tiktok":
+                target.update({"privacyLevel": str(target_fields.get("privacyLevel", "PUBLIC_TO_EVERYONE")), "disabledComments": False, "disabledDuet": False, "disabledStitch": False, "isBrandedContent": False, "isYourBrand": False, "isAiGenerated": bool(target_fields.get("isAiGenerated", True))})
+            if platform == "youtube":
+                target.update({"title": str(target_fields.get("title") or payload.get("title") or "Video mới")[:100], "privacyStatus": str(target_fields.get("privacyStatus", "PUBLIC")), "shouldNotifySubscribers": False})
+            post = {"accountId": account_id, "content": {"text": text, "mediaUrls": [media_url], "platform": platform}, "target": target}
+            _, result = _blotato_request("/posts", method="POST", payload={"post": post})
+            submission_id = result.get("postSubmissionId") if isinstance(result, dict) else None
+            if not submission_id:
+                raise ApiError(502, "Blotato không trả mã nhận bài đăng.")
+            return self._send_json(200, {"post_submission_id": str(submission_id), "account": account})
+
+        post_match = re.fullmatch(r"/api/blotato/posts/([A-Za-z0-9_-]+)", route)
+        if post_match and self.command == "GET":
+            _, result = _blotato_request("/posts/" + urllib.parse.quote(post_match.group(1), safe=""))
+            return self._send_json(200, {"post": result})
 
         if route == "/api/search":
             self._same_origin()
@@ -540,6 +709,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._api(path)
         except ApiError as exc:
             return self._send_json(exc.status, {"error": exc.message, **exc.extra})
+
+    def do_PUT(self):
+        path = urllib.parse.urlparse(self.path).path
+        try:
+            return self._api(path)
+        except ApiError as exc:
+            return self._send_json(exc.status, {"error": exc.message, **exc.extra})
+        except Exception as exc:
+            return self._send_json(500, {"error": f"Lỗi nội bộ: {type(exc).__name__}"})
 
 
 def main():

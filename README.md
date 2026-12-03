@@ -39,6 +39,12 @@ Project notes are stored as JSON under `data/projects.json` with user-only file 
 
 Video download is disabled until the user confirms they have rights to use that source. The app does not bypass login, CAPTCHA, DRM, or platform restrictions. If Treg's returned CDN host is not in the current allowlist, the app stops instead of fetching it.
 
+## Blotato publishing
+
+Use **Cài đặt kết nối** to verify a Blotato API key and list connected accounts. The **Đăng video** view uploads a completed video through a temporary signed URL, lets the user choose an account and edit a caption and hashtags, then requires a final confirmation before submitting an immediate post. Facebook Page destinations are loaded from connected subaccounts. TikTok visibility and AI-generated labeling are editable. YouTube submissions default to public and the confirmation says so. The key and signed upload URLs remain in process memory only.
+
+Caption and hashtag suggestions are generated from saved project text and topic heuristics; they do not use live trend data from social platforms. Review and edit before publishing. Creating a Blotato API key may start a paid plan according to Blotato's documentation.
+
 ## Scope
 
-The Treg search, detail, and download workflow is integrated. Connection settings are available for Treg, Kie.ai, ElevenLabs, and Telegram. The transcript, hook, rewritten script, subtitle, and voice areas are editable and saved locally; Gemini/Kie analysis, AI image/video generation, ElevenLabs voice generation, and Telegram delivery are not connected in this app build.
+The Treg search, detail, and download workflow and Blotato account listing / video publishing are integrated. Connection settings are available for Treg, Kie.ai, ElevenLabs, Telegram, and Blotato. The transcript, hook, rewritten script, subtitle, and voice areas are editable and saved locally; Gemini/Kie analysis, AI image/video generation, ElevenLabs voice generation, and Telegram delivery are not connected in this app build.
