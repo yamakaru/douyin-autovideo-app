@@ -16,7 +16,11 @@ Do not open `static/index.html` directly as a file: the app needs `server.py` to
 
 ## Connect Treg
 
-Use **Kết nối Treg** in the app and paste the Treg token there. The token is sent only to this workspace server, kept in process memory, never saved to disk or browser storage, and cleared when the server stops. Do not paste it into source code or chat.
+Use **Cài đặt kết nối** to configure Treg, Kie.ai, ElevenLabs, and Telegram. Secret values are sent only to this server, held in process memory, never returned to the browser or written to disk, and cleared when the server stops. Re-enter them after a restart. Do not paste them into source code or chat.
+
+Treg, ElevenLabs, and Telegram credentials are checked without sending paid generation requests: Treg uses `/auth/me`, ElevenLabs uses `/v1/user`, and Telegram uses `getMe` (no message is sent). Kie.ai is saved in RAM but is not validated until its specific model endpoints are integrated. Voice ID and Telegram chat ID are non-secret settings; the default voice ID is Trâm (`6Xq32rHt6oAu98TBDKfr`).
+
+**Before exposing this app on the public Internet, protect its Caddy route with HTTP Basic Auth and HTTPS.** The app has no built-in user accounts; its key-management endpoints are intended to sit behind Caddy authentication. Never put a Caddy password, API key, or bot token in this repository.
 
 The app calls:
 
@@ -37,4 +41,4 @@ Video download is disabled until the user confirms they have rights to use that 
 
 ## Scope
 
-The Treg search, detail, and download workflow is integrated. The transcript, hook, rewritten script, subtitle, and voice areas are editable and saved locally; AI analysis, Kie, and ElevenLabs generation are not connected in this app build.
+The Treg search, detail, and download workflow is integrated. Connection settings are available for Treg, Kie.ai, ElevenLabs, and Telegram. The transcript, hook, rewritten script, subtitle, and voice areas are editable and saved locally; Gemini/Kie analysis, AI image/video generation, ElevenLabs voice generation, and Telegram delivery are not connected in this app build.

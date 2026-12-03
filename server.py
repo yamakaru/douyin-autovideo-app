@@ -29,6 +29,11 @@ MAX_MEDIA_BYTES = 200 * 1024 * 1024
 _lock = threading.RLock()
 _treg_token: str | None = None
 _treg_identity: dict | None = None
+_platform_settings = {
+    "kie": {"api_key": None},
+    "elevenlabs": {"api_key": None, "voice_id": "6Xq32rHt6oAu98TBDKfr"},
+    "telegram": {"bot_token": None, "chat_id": None, "bot_username": None},
+}
 
 
 class ApiError(Exception):
@@ -91,6 +96,58 @@ def _read_json_response(url: str, *, method="GET", headers=None, body=None, time
 def _token_snapshot():
     with _lock:
         return _treg_token, dict(_treg_identity or {})
+
+
+def _settings_snapshot():
+    token, identity = _token_snapshot()
+    with _lock:
+        return {
+            "configured": {
+                "treg": bool(token),
+                "kie": bool(_platform_settings["kie"]["api_key"]),
+                "elevenlabs": bool(_platform_settings["elevenlabs"]["api_key"]),
+                "telegram": bool(_platform_settings["telegram"]["bot_token"] and _platform_settings["telegram"]["chat_id"]),
+            },
+            "public": {
+                "treg_identity": identity,
+                "elevenlabs_voice_id": _platform_settings["elevenlabs"]["voice_id"],
+                "telegram_chat_id": _platform_settings["telegram"]["chat_id"],
+                "telegram_bot_username": _platform_settings["telegram"]["bot_username"],
+            },
+        }
+
+
+def _verify_elevenlabs_key(api_key):
+    try:
+        status, _, _ = _read_json_response(
+            "https://api.elevenlabs.io/v1/user",
+            headers={"xi-api-key": api_key, "Accept": "application/json"},
+            timeout=15,
+        )
+    except ApiError as exc:
+        if exc.status in (401, 403):
+            raise ApiError(401, "ElevenLabs không chấp nhận API key này.") from None
+        raise ApiError(502, "Không xác minh được ElevenLabs lúc này; kiểm tra mạng hoặc thử lại.") from None
+    if status != 200:
+        raise ApiError(401, "ElevenLabs không xác thực được API key.")
+
+
+def _verify_telegram_token(bot_token):
+    if not re.fullmatch(r"[0-9]{5,15}:[A-Za-z0-9_-]{20,}", bot_token):
+        raise ApiError(400, "Bot token Telegram không đúng định dạng.")
+    try:
+        status, _, payload = _read_json_response(
+            f"https://api.telegram.org/bot{bot_token}/getMe", timeout=15
+        )
+    except ApiError as exc:
+        if exc.status in (401, 403):
+            raise ApiError(401, "Telegram không chấp nhận bot token này.") from None
+        raise ApiError(502, "Không xác minh được Telegram lúc này; kiểm tra mạng hoặc thử lại.") from None
+    if status != 200 or not isinstance(payload, dict) or payload.get("ok") is not True:
+        raise ApiError(401, "Telegram không xác thực được bot token.")
+    result = payload.get("result") or {}
+    username = result.get("username") if isinstance(result, dict) else None
+    return str(username)[:64] if isinstance(username, str) else None
 
 
 def _treg_call(endpoint: str, *, method="POST", data=None, query=None, max_cost=None):
@@ -238,6 +295,94 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/status":
             token, identity = _token_snapshot()
             return self._send_json(200, {"connected": bool(token), "identity": identity if token else None})
+
+        if route == "/api/settings" and self.command == "GET":
+            return self._send_json(200, _settings_snapshot())
+
+        settings_match = re.fullmatch(r"/api/settings/(treg|kie|elevenlabs|telegram)", route)
+        if settings_match:
+            self._same_origin()
+            service = settings_match.group(1)
+            if self.command == "DELETE":
+                with _lock:
+                    if service == "treg":
+                        _treg_token, _treg_identity = None, None
+                    elif service == "kie":
+                        _platform_settings["kie"]["api_key"] = None
+                    elif service == "elevenlabs":
+                        _platform_settings["elevenlabs"]["api_key"] = None
+                        _platform_settings["elevenlabs"]["voice_id"] = "6Xq32rHt6oAu98TBDKfr"
+                    else:
+                        _platform_settings["telegram"] = {"bot_token": None, "chat_id": None, "bot_username": None}
+                return self._send_json(200, _settings_snapshot())
+            if self.command != "POST":
+                raise ApiError(405, "Phương thức này không được hỗ trợ.")
+
+            payload = self._body()
+            if service == "treg":
+                token = str(payload.get("token", "")).strip()
+                if len(token) < 12:
+                    raise ApiError(400, "Treg token có vẻ quá ngắn; kiểm tra lại token rồi thử lại.")
+                try:
+                    status, _, identity = _read_json_response(
+                        f"{TREG_BASE}/auth/me",
+                        headers={"X-Treg-Token": token, "Accept": "application/json"},
+                        timeout=15,
+                    )
+                except ApiError:
+                    raise ApiError(401, "Treg chưa xác thực được token.") from None
+                if status != 200:
+                    raise ApiError(401, "Treg chưa xác thực được token.")
+                if not isinstance(identity, dict):
+                    identity = {}
+                safe_identity = {k: identity[k] for k in ("email", "name", "org", "team", "role") if isinstance(identity.get(k), (str, int, float))}
+                with _lock:
+                    _treg_token, _treg_identity = token, safe_identity
+                return self._send_json(200, {"saved": True, "message": "Treg đã xác thực và kết nối.", **_settings_snapshot()})
+
+            if service == "kie":
+                api_key = str(payload.get("api_key", "")).strip()
+                if len(api_key) < 12:
+                    raise ApiError(400, "Kie API key có vẻ quá ngắn.")
+                with _lock:
+                    _platform_settings["kie"]["api_key"] = api_key
+                return self._send_json(200, {"saved": True, "message": "Đã lưu key trong RAM; Kie sẽ được xác thực khi tính năng AI được tích hợp.", **_settings_snapshot()})
+
+            if service == "elevenlabs":
+                api_key = str(payload.get("api_key", "")).strip()
+                voice_id = str(payload.get("voice_id", "")).strip()[:120]
+                if api_key:
+                    if len(api_key) < 12:
+                        raise ApiError(400, "ElevenLabs API key có vẻ quá ngắn.")
+                    _verify_elevenlabs_key(api_key)
+                with _lock:
+                    if api_key:
+                        _platform_settings["elevenlabs"]["api_key"] = api_key
+                    if voice_id:
+                        _platform_settings["elevenlabs"]["voice_id"] = voice_id
+                    configured = bool(_platform_settings["elevenlabs"]["api_key"])
+                if not api_key and not voice_id:
+                    raise ApiError(400, "Nhập API key mới hoặc cập nhật Voice ID.")
+                message = "ElevenLabs đã xác thực và lưu trong RAM." if api_key else "Đã cập nhật Voice ID."
+                return self._send_json(200, {"saved": True, "message": message, "api_key_configured": configured, **_settings_snapshot()})
+
+            bot_token = str(payload.get("bot_token", "")).strip()
+            chat_id = str(payload.get("chat_id", "")).strip()
+            if bot_token:
+                bot_username = _verify_telegram_token(bot_token)
+            else:
+                bot_username = None
+            if chat_id and not re.fullmatch(r"-?[0-9]{1,20}|@[A-Za-z][A-Za-z0-9_]{4,31}", chat_id):
+                raise ApiError(400, "Chat ID Telegram không đúng định dạng.")
+            if not bot_token and not chat_id:
+                raise ApiError(400, "Nhập bot token mới hoặc Chat ID cần cập nhật.")
+            with _lock:
+                if bot_token:
+                    _platform_settings["telegram"]["bot_token"] = bot_token
+                    _platform_settings["telegram"]["bot_username"] = bot_username
+                if chat_id:
+                    _platform_settings["telegram"]["chat_id"] = chat_id
+            return self._send_json(200, {"saved": True, "message": "Đã xác thực và lưu Telegram trong RAM." if bot_token else "Đã cập nhật Chat ID.", **_settings_snapshot()})
 
         if route == "/api/connect":
             self._same_origin()
