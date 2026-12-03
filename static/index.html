@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="vi">
+<head>
+ <meta charset="utf-8" />
+ <meta name="viewport" content="width=device-width, initial-scale=1" />
+ <meta name="theme-color" content="#f3f4ef" />
+ <title>Autovideo · Douyin Research</title>
+ <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+<div class="shell">
+ <aside class="sidebar">
+  <a class="brand" href="#research"><span class="brand-icon">a</span><span>autovideo</span></a>
+  <div class="workspace-label">WORKSPACE <span>⌄</span></div>
+  <nav class="nav" aria-label="Chính">
+   <button class="nav-item active" data-view="research"><span>⌕</span>Tìm video mẫu</button>
+   <button class="nav-item" data-view="projects"><span>▤</span>Dự án đã lưu <em id="projectCount">0</em></button>
+   <button class="nav-item" data-view="workbench"><span>◷</span>Viết lại nội dung</button>
+  </nav>
+  <div class="sidebar-bottom"><div class="side-avatar">D</div><div><b>Autovideo</b><small>Douyin workflow</small></div><button id="settingsBtn" class="gear" aria-label="Cài đặt">⚙</button></div>
+ </aside>
+ <main class="main">
+  <header class="topbar"><div class="breadcrumb">Quy trình nội dung <span>/</span> <b id="breadcrumbCurrent">Khám phá Douyin</b></div><div class="top-tools"><span class="env-label"><i></i> Chạy riêng tư trên workspace</span><button id="connectionBtn" class="connect-btn"><i id="connectionDot"></i><span id="connectionLabel">Kết nối Treg</span></button></div></header>
+  <section class="view active" id="view-research">
+   <div class="hero"><div><div class="eyebrow"><span></span> Bước 01 · Nghiên cứu mẫu</div><h1>Tìm video đang hiệu quả.</h1><p>Khám phá video Douyin theo chủ đề, so lượt xem và tương tác, rồi chọn công thức phù hợp cho kênh.</p></div><div class="hero-aside"><div class="privacy-chip">◈ <span>Token được giữ trong RAM, không lưu vào trình duyệt</span></div></div></div>
+   <section class="card search-card">
+    <div class="card-head"><div><div class="section-kicker">TÌM KIẾM</div><h2>Chủ đề và tiêu chí</h2></div><button class="text-btn" id="showCostInfo">Cách tính phí ↗</button></div>
+    <form id="searchForm">
+     <div class="search-grid">
+      <label class="field wide"><span>Chủ đề / từ khóa tìm trên Douyin</span><div class="input-with-icon"><b>⌕</b><input id="query" required value="cơm tấm sườn bì chả" placeholder="Ví dụ: 红烧肉, phụ kiện mẹ bé…" autocomplete="off" /></div><small>Nhập tiếng Trung để khớp trực tiếp hơn; app không tự dịch từ khóa.</small></label>
+      <label class="field"><span>Khoảng thời gian đăng</span><div class="select-wrap"><select id="period"><option value="7">7 ngày gần nhất</option><option value="30" selected>30 ngày gần nhất</option><option value="90">90 ngày gần nhất</option><option value="365">1 năm</option><option value="0">Tất cả</option></select><b>⌄</b></div></label>
+      <label class="field"><span>Số kết quả mỗi lượt</span><div class="select-wrap"><select id="limit"><option value="5">5 video</option><option value="10" selected>10 video</option><option value="20">20 video</option></select><b>⌄</b></div></label>
+     </div>
+     <div class="filter-grid">
+      <label class="field"><span>Lượt xem tối thiểu</span><div class="input-with-suffix"><input id="minViews" type="number" min="0" step="1000" value="50000" /><em>views</em></div></label>
+      <label class="field"><span>Tỷ lệ tương tác tối thiểu</span><div class="input-with-suffix"><input id="minER" type="number" min="0" max="100" step="0.1" value="2" /><em>% ER</em></div></label>
+      <label class="field"><span>Sắp xếp sau khi nhận dữ liệu</span><div class="select-wrap"><select id="sort"><option value="views">Lượt xem cao nhất</option><option value="er">Tương tác cao nhất</option><option value="date">Mới đăng nhất</option></select><b>⌄</b></div></label>
+      <button class="primary search-button" type="submit"><span>⌕</span>Tìm video Douyin</button>
+     </div>
+     <div class="chips"><button type="button" class="chip active" data-sort="views">Nhiều lượt xem</button><button type="button" class="chip" data-sort="er">Tương tác cao</button><button type="button" class="chip" data-sort="date">Mới đăng</button></div>
+    </form>
+   </section>
+   <div id="searchState" class="notice notice-info"><b>Chưa kết nối Treg</b><span>Kết nối token ở góc trên để tìm dữ liệu thật. Tìm kiếm có thể phát sinh phí; app sẽ hiện trần chi phí trước mỗi lượt gọi.</span><button id="stateConnect">Kết nối</button></div>
+   <section class="result-layout">
+    <div class="card results-card"><div class="results-head"><div><div class="section-kicker">KẾT QUẢ</div><h2>Video phù hợp <span id="resultCount">· 0</span></h2><p id="resultSummary">Chưa có truy vấn nào.</p></div><div class="metric-legend"><span><i class="legend-green"></i>ER = (thích + bình luận + chia sẻ + lưu) / view</span></div></div><div id="results" class="results"><div class="empty"><div class="empty-glyph">⌕</div><b>Chưa có kết quả</b><p>Kết nối Treg, nhập từ khóa và chạy tìm kiếm đầu tiên.</p></div></div><div class="results-footer"><span id="fetchInfo">Số liệu sẽ kèm thời điểm truy vấn.</span><button class="secondary" id="moreBtn" hidden>Xem trang tiếp theo&nbsp; ↓</button></div></div>
+    <aside class="card selected-card"><div class="selected-header"><h2>Video đang chọn</h2><span class="step-badge">MẪU</span></div><div id="selectedBlank" class="selected-blank"><div class="blank-icon">▧</div><b>Chọn video trong danh sách</b><p>Hook, số liệu và thao tác sẽ hiện ở đây.</p></div><div id="selectedContent" hidden><div class="cover" id="selectedCover"><span>▶</span><small id="selectedDuration">--:--</small></div><div class="selected-title" id="selectedTitle"></div><div class="selected-author"><span id="selectedAuthor"></span><span id="selectedDate"></span></div><div class="selected-stats"><div><b id="selectedViews">—</b><small>Lượt xem</small></div><div><b id="selectedER">—</b><small>Tương tác</small></div></div><a id="sourceLink" class="source-link" target="_blank" rel="noopener noreferrer">Mở video nguồn ↗</a><div class="selected-actions"><button class="secondary" id="detailBtn">Lấy chi tiết</button><button class="primary" id="saveProjectBtn">Lưu vào dự án</button></div><label class="rights-check"><input type="checkbox" id="rightsCheck" /><span>Tôi có quyền sử dụng video nguồn để tải và biên tập.</span></label><button class="download-btn" id="downloadBtn" disabled>↓&nbsp; Tải video chất lượng cao <small>trần API $0.005</small></button><div id="detailBox" class="detail-box" hidden></div></div></aside>
+   </section>
+  </section>
+  <section class="view" id="view-projects"><div class="page-title"><div class="eyebrow"><span></span> Thư viện</div><h1>Dự án đã lưu.</h1><p>Các mẫu được chọn và ghi chú chuyển thể của anh.</p></div><div id="projectsList" class="project-grid"><div class="empty card"><div class="empty-glyph">▤</div><b>Chưa có dự án</b><p>Chọn video ở trang tìm kiếm rồi bấm “Lưu vào dự án”.</p></div></div></section>
+  <section class="view" id="view-workbench"><div class="page-title"><div class="eyebrow"><span></span> Bước 02–04 · Chuyển thể</div><h1>Viết lại theo công thức.</h1><p>Giữ cấu trúc hiệu quả, viết lời Việt mới và căn voice theo cảnh. Lưu tiến độ ngay trên workspace.</p></div><div id="workbenchEmpty" class="notice notice-info"><b>Chưa chọn video mẫu</b><span>Trở lại “Tìm video mẫu” để chọn một video trước.</span><button data-goto="research">Tìm video</button></div><div id="workbenchContent" hidden><div class="card source-strip"><div><small>MẪU ĐANG LÀM</small><b id="workbenchSourceTitle"></b><span id="workbenchSourceMeta"></span></div><label class="field"><span>Kênh</span><select id="channel"><option>Bếp Nhà Diễm</option><option>Mẹ Bé Timikid</option></select></label><button class="secondary" id="saveWorkbench">Lưu tiến độ</button></div><div class="editor-grid"><label class="editor card"><div><span class="step-badge">01</span><b>Lời / transcript gốc</b></div><textarea id="transcript" placeholder="Dán transcript hoặc lời thoại mẫu có timestamp…"></textarea></label><label class="editor card"><div><span class="step-badge">02</span><b>Hook & công thức đã phân tích</b></div><textarea id="hookAnalysis" placeholder="Hook đang dùng? Trình tự thông tin, nhịp cảnh, payoff, CTA…"></textarea></label><label class="editor card"><div><span class="step-badge">03</span><b>Lời thoại viết lại</b></div><textarea id="rewrittenScript" placeholder="Viết phiên bản mới bằng tiếng Việt, giữ cấu trúc hiệu quả và kiểm chứng thông tin…"></textarea></label><label class="editor card"><div><span class="step-badge">04</span><b>Phụ đề & ghi chú voice</b></div><textarea id="subtitleText" placeholder="Phụ đề tiếng Việt đồng bộ với câu voice…"></textarea><textarea id="voiceNotes" class="small-area" placeholder="Voice, nhịp, phân câu theo cảnh, khoảng nghỉ…"></textarea></label></div><div class="editor-footer"><span>Chưa tích hợp Gemini / ElevenLabs trong app này. Các trường được lưu để tiếp tục biên tập.</span><button class="primary" id="saveWorkbenchBottom">Lưu nội dung</button></div></div></section>
+  <footer class="footer"><span>Autovideo · Douyin Research</span><span>Dữ liệu kết quả được truy vấn trực tiếp từ Treg · Token không lưu vào ổ đĩa</span></footer>
+ </main>
+</div>
+<dialog id="connectDialog" class="modal"><form method="dialog" class="modal-head"><div><div class="section-kicker">KẾT NỐI API</div><h2>Kết nối Treg</h2></div><button class="close-btn" value="cancel" aria-label="Đóng">×</button></form><div class="modal-body"><p>Token được gửi qua HTTPS tới server workspace và chỉ giữ trong RAM. Không lưu vào localStorage, tệp cấu hình hoặc log. Khi server dừng, token bị xóa.</p><label class="field"><span>Treg API token</span><input id="tregToken" type="password" autocomplete="off" placeholder="Dán Treg token vào đây" /></label><div id="connectError" class="inline-error" hidden></div><div class="modal-actions"><button class="secondary" id="disconnectBtn" type="button" hidden>Ngắt kết nối</button><button class="primary" id="testConnectBtn" type="button">Kiểm tra & kết nối</button></div><small class="modal-foot">Treg auth endpoint không tính phí. Tìm kiếm Douyin có thể bị tính phí theo provider.</small></div></dialog>
+<dialog id="costDialog" class="modal cost-modal"><form method="dialog" class="modal-head"><div><div class="section-kicker">XÁC NHẬN API</div><h2 id="costTitle">Tìm video trên Douyin</h2></div><button class="close-btn" value="cancel" aria-label="Đóng">×</button></form><div class="modal-body"><div class="cost-box"><div><span>Mức tối đa cho yêu cầu này</span><b id="costMax">$0.03</b></div><small id="costDescription">Giá thực tế sẽ hiện sau khi Treg trả kết quả. Gọi thất bại có thể không bị tính phí theo Treg.</small></div><label class="confirm-check"><input type="checkbox" id="costAgree" /><span>Tôi đồng ý chạy yêu cầu này với trần chi phí trên.</span></label><div class="modal-actions"><button class="secondary" id="cancelCost">Hủy</button><button class="primary" id="confirmCost" disabled>Chạy một lần</button></div></div></dialog>
+<div class="toast" id="toast" role="status"></div>
+<script src="/app.js" defer></script>
+</body>
+</html>
